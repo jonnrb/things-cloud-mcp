@@ -142,9 +142,11 @@ func (t *Timestamp) UnmarshalJSON(bs []byte) error {
 
 // MarshalJSON converts a timestamp into a fractional unix epoch (seconds with sub-second precision),
 // matching the format used by the Things Cloud API (e.g. 1770713623.4716659).
+// It counts whole seconds and nanoseconds apart: UnixNano overflows after
+// 2262, and Things marks a repeat that never ends with 4001-01-01.
 func (t *Timestamp) MarshalJSON() ([]byte, error) {
 	tt := time.Time(*t)
-	ts := float64(tt.UnixNano()) / 1e9
+	ts := float64(tt.Unix()) + float64(tt.Nanosecond())/1e9
 	return json.Marshal(ts)
 }
 
@@ -252,6 +254,10 @@ type Task struct {
 	RecurrenceIDs   []string
 	DelegateIDs     []string
 	Repeater        *RepeaterConfiguration
+	// AfterCompletionReferenceDate is the day a repeat after completion was
+	// last done (acrd), from which its next to-do's start (tir) follows. It
+	// is nil while that to-do is open.
+	AfterCompletionReferenceDate *time.Time
 	// ModernRepeater reports a non-null rp, a field the apps write as null.
 	// They keep a repeat rule in rr; a rule in rp is one this package can't
 	// read.

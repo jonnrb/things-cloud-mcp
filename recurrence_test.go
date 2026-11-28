@@ -102,7 +102,7 @@ func TestRepeatRulesAreNotWritten(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assertRefused(t, fc, call, "set the repeat in the Things app")
+			assertRefused(t, fc, call, "repeats are set up in the Things app")
 		})
 	}
 }

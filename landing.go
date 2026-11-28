@@ -843,7 +843,7 @@ var DocsPageHTML = `<!DOCTYPE html>
 
   <div class="tool-entry">
     <div class="tool-entry-name">things_show_task</div>
-    <div class="tool-entry-desc">Show task details including checklist. Accepts UUID prefix.</div>
+    <div class="tool-entry-desc">Show task details including checklist and, for a repeating to-do, its rule. Accepts UUID prefix.</div>
     <table class="params-table">
       <tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
       <tr><td><span class="param-name">uuid</span><span class="param-required">required</span></td><td class="param-type">string</td><td>Task UUID or prefix</td></tr>
@@ -1008,7 +1008,7 @@ var DocsPageHTML = `<!DOCTYPE html>
 
   <div class="tool-entry">
     <div class="tool-entry-name">things_edit_item</div>
-    <div class="tool-entry-desc">Edit a task or project (only provided fields change). A repeating to-do can be completed, canceled or reopened here, and its next one comes as in the Things apps; repeats are set up and changed in the Things app.</div>
+    <div class="tool-entry-desc">Edit a task or project (only provided fields change). A repeating to-do can be completed, canceled or reopened here, and its next one comes as in the Things apps. Its rule can be changed to every N days, weeks, months or years after completion; repeats are set up, stopped and put on a schedule in the Things app.</div>
     <table class="params-table">
       <tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
       <tr><td><span class="param-name">uuid</span><span class="param-required">required</span></td><td class="param-type">string</td><td>Item UUID</td></tr>
@@ -1022,6 +1022,7 @@ var DocsPageHTML = `<!DOCTYPE html>
       <tr><td><span class="param-name">tags</span></td><td class="param-type">string</td><td>Comma-separated tag UUIDs; empty string clears them</td></tr>
       <tr><td><span class="param-name">reminder_time</span></td><td class="param-type">string</td><td>HH:MM 24h on the scheduled day, or "none" to remove; scheduling for anytime, someday, or inbox removes it</td></tr>
       <tr><td><span class="param-name">status</span></td><td class="param-type">enum</td><td>pending, completed, canceled, trashed, restored</td></tr>
+      <tr><td><span class="param-name">repeat</span></td><td class="param-type">object</td><td>New rule for a to-do that already repeats: {"type": "after_completion", "every": 3, "unit": "day"}, unit day, week, month or year; the rest of the rule is kept. Not with status</td></tr>
     </table>
   </div>
 
@@ -1546,7 +1547,7 @@ var HowItWorksPageHTML = `<!DOCTYPE html>
     <li><span class="cap-dot"></span> Serialize each account's sync and write operations to prevent cursor races</li>
     <li><span class="cap-dot"></span> Fail closed on unknown schemas, malformed events, and uncertain commits; never retry an uncertain write</li>
     <li><span class="cap-dot"></span> Require explicit confirmation for permanent deletions</li>
-    <li><span class="cap-dot"></span> Complete repeating to-dos so the next one comes as in the Things apps, which keep setting up and changing repeats</li>
+    <li><span class="cap-dot"></span> Complete repeating to-dos so the next one comes as in the Things apps, and change a repeat to every N days, weeks, months or years after completion; the Things apps keep setting up repeats and putting them on a schedule</li>
     <li><span class="cap-dot"></span> All changes sync to your Things apps in real-time via Things Cloud</li>
   </ul>
 </div>
