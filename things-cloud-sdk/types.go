@@ -254,6 +254,10 @@ type Task struct {
 	RecurrenceIDs   []string
 	DelegateIDs     []string
 	Repeater        *RepeaterConfiguration
+	// AfterCompletionReferenceDate is the day a repeat after completion was
+	// last done (acrd), from which its next to-do's start (tir) follows. It
+	// is nil while that to-do is open.
+	AfterCompletionReferenceDate *time.Time
 	// ModernRepeater reports a non-null rp, a field the apps write as null.
 	// They keep a repeat rule in rr; a rule in rp is one this package can't
 	// read.

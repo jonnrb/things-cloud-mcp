@@ -3,6 +3,7 @@ package memory
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	things "github.com/arthursoares/things-cloud-sdk"
 )
@@ -664,5 +665,34 @@ func TestStateUpdateTracksTheNewerRepeatRule(t *testing.T) {
 	update(things.ItemActionModified, `{"rp":null}`)
 	if s.Tasks[id].ModernRepeater {
 		t.Fatal("rp set to null kept the repeat rule")
+	}
+}
+
+func TestStateUpdateTracksARepeatsLastCompletion(t *testing.T) {
+	const id = "3QwNL9GzSSbeZnNuVQu2K6"
+	s := NewState()
+	update := func(action things.ItemAction, p string) {
+		t.Helper()
+		if err := s.Update(things.Item{UUID: id, Kind: things.ItemKindTask7, Action: action, P: []byte(p)}); err != nil {
+			t.Fatalf("Update(%s): %v", p, err)
+		}
+	}
+
+	update(things.ItemActionCreated, `{"tt":"shave","rr":{"ia":0,"rc":0,"fu":16,"fa":3,"of":[],"ed":64092211200,"rrv":4,"tp":1,"sr":1788134400},"acrd":null,"tir":null}`)
+	if got := s.Tasks[id].AfterCompletionReferenceDate; got != nil {
+		t.Fatalf("a repeat with an open to-do has a last completion of %v", got)
+	}
+	update(things.ItemActionModified, `{"acrd":1795824000,"tir":1796083200}`)
+	want := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	if got := s.Tasks[id].AfterCompletionReferenceDate; got == nil || !got.Equal(want) {
+		t.Fatalf("last completion is %v, want %v", got, want)
+	}
+	update(things.ItemActionModified, `{"tt":"shave and trim"}`)
+	if got := s.Tasks[id].AfterCompletionReferenceDate; got == nil {
+		t.Fatal("an edit without acrd cleared the last completion")
+	}
+	update(things.ItemActionModified, `{"acrd":null,"tir":null}`)
+	if got := s.Tasks[id].AfterCompletionReferenceDate; got != nil {
+		t.Fatalf("acrd set to null kept the last completion %v", got)
 	}
 }
