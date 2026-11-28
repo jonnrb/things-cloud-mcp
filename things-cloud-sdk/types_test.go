@@ -2,6 +2,7 @@ package thingscloud
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -99,6 +100,31 @@ func TestTimestamp_UnmarshalJSON(t *testing.T) {
 	}
 }
 
+// A repeat rule read from Things Cloud is written back as it was read, its
+// "never" end date included. This one, every 3 days after completion, is a
+// real account's.
+func TestRepeaterConfiguration_RoundTrip(t *testing.T) {
+	raw := `{"ia":0,"rc":0,"fu":16,"fa":3,"of":[],"ed":64092211200,"rrv":4,"tp":1,"sr":1788134400}`
+	var rule RepeaterConfiguration
+	if err := json.Unmarshal([]byte(raw), &rule); err != nil {
+		t.Fatal(err)
+	}
+	bs, err := json.Marshal(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want map[string]any
+	if err := json.Unmarshal(bs, &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(raw), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("round trip wrote %s, want %s", bs, raw)
+	}
+}
+
 func TestTaskActionItemPayload_AllFields(t *testing.T) {
 	raw := `{
 		"tt":"test","tp":0,"st":1,"ss":0,
@@ -164,6 +190,9 @@ func TestTimestamp_MarshalJSON(t *testing.T) {
 		{time.Date(2017, time.May, 28, 22, 05, 17, 0, time.UTC), "1496009117"},
 		// Sub-second precision is preserved as fractional epoch
 		{time.Unix(1496009117, 500000000), "1496009117.5"},
+		// The end date of a repeat that never ends, past where UnixNano
+		// overflows
+		{time.Date(4001, time.January, 1, 0, 0, 0, 0, time.UTC), "64092211200"},
 	}
 	for _, testCase := range testCases {
 
