@@ -522,23 +522,24 @@ type Ref struct {
 }
 
 type TaskOutput struct {
-	UUID             string  `json:"uuid"`
-	Type             string  `json:"type"`
-	Title            string  `json:"title"`
-	Note             string  `json:"note,omitempty"`
-	Status           string  `json:"status"`
-	Schedule         string  `json:"schedule"`
-	ScheduledDate    *string `json:"scheduledDate,omitempty"`
-	DeadlineDate     *string `json:"deadlineDate,omitempty"`
-	ReminderTime     *string `json:"reminderTime,omitempty"`
-	IsRecurring      bool    `json:"isRecurring"`
-	InTrash          bool    `json:"inTrash,omitempty"`
-	CreationDate     *string `json:"creationDate,omitempty"`
-	ModificationDate *string `json:"modificationDate,omitempty"`
-	CompletionDate   *string `json:"completionDate,omitempty"`
-	Areas            []Ref   `json:"areas,omitempty"`
-	Project          *Ref    `json:"project,omitempty"`
-	Tags             []Ref   `json:"tags,omitempty"`
+	UUID             string        `json:"uuid"`
+	Type             string        `json:"type"`
+	Title            string        `json:"title"`
+	Note             string        `json:"note,omitempty"`
+	Status           string        `json:"status"`
+	Schedule         string        `json:"schedule"`
+	ScheduledDate    *string       `json:"scheduledDate,omitempty"`
+	DeadlineDate     *string       `json:"deadlineDate,omitempty"`
+	ReminderTime     *string       `json:"reminderTime,omitempty"`
+	IsRecurring      bool          `json:"isRecurring"`
+	Repeat           *RepeatOutput `json:"repeat,omitempty"`
+	InTrash          bool          `json:"inTrash,omitempty"`
+	CreationDate     *string       `json:"creationDate,omitempty"`
+	ModificationDate *string       `json:"modificationDate,omitempty"`
+	CompletionDate   *string       `json:"completionDate,omitempty"`
+	Areas            []Ref         `json:"areas,omitempty"`
+	Project          *Ref          `json:"project,omitempty"`
+	Tags             []Ref         `json:"tags,omitempty"`
 }
 
 type ChecklistOutput struct {
@@ -665,6 +666,7 @@ func (t *ThingsMCP) taskToOutput(task *thingscloud.Task) TaskOutput {
 	if len(task.RecurrenceIDs) > 0 || task.Repeater != nil {
 		out.IsRecurring = true
 	}
+	out.Repeat = describeRepeat(t.repeatOf(task))
 	out.InTrash = task.InTrash
 	const isoFormat = "2006-01-02T15:04:05Z"
 	if !task.CreationDate.IsZero() && task.CreationDate.Year() > 1970 {
@@ -1393,14 +1395,15 @@ func isRecurringTemplate(task *thingscloud.Task) bool {
 //
 // So things_edit_item completes, cancels and reopens a to-do that repeats
 // after completion the way the apps do, writing the template's acrd and tir in
-// the same commit (repeatUpdate). It refuses what it can't do that way: writing
-// a repeat rule; trashing or restoring a to-do that repeats after completion,
-// which also moves its template in the apps; and completing one whose rule
-// stops after a count or before the next date, where the apps decide how the
-// repeat ends. It also leaves alone a to-do with a non-null rp: the apps write
-// rp as null, and this server can't read a rule kept there.
+// the same commit (repeatUpdate), and its repeat argument changes a rule as the
+// apps do (ruleChange, in repeat_rules.go). It refuses what it can't do that
+// way: setting up a repeat; trashing or restoring a to-do that repeats after
+// completion, which also moves its template in the apps; and completing one
+// whose rule stops after a count or before the next date, where the apps
+// decide how the repeat ends. It also leaves alone a to-do with a non-null
+// rp: the apps write rp as null, and this server can't read a rule kept there.
 var (
-	errRecurrence       = errors.New("repeating to-dos can't be set up or changed here yet; set the repeat in the Things app")
+	errRecurrence       = errors.New("recurrence isn't taken: repeats are set up in the Things app, and things_edit_item's repeat changes the rule of a to-do that already repeats")
 	errModernRepeater   = errors.New("this to-do has a repeat rule in a format this server can't read; change it in the Things app")
 	errRepeatUnreadable = errors.New("this to-do's repeat can't be read here, so the next one couldn't be scheduled; change its status in the Things app")
 	errRepeatTrash      = errors.New("this to-do repeats after completion, and trashing or restoring it also moves the next one in the Things apps; do that in the Things app")
@@ -1761,6 +1764,14 @@ func jsonResult(v any) *mcp.CallToolResult {
 	return mcp.NewToolResultStructured(map[string]any{"data": v}, string(b))
 }
 
+// requiredFields lists the fields an object argument must have. mcp.Required
+// on an argument makes the argument itself required instead.
+func requiredFields(names ...string) mcp.PropertyOption {
+	return func(schema map[string]any) {
+		schema["required"] = names
+	}
+}
+
 func outputSchemaFor(toolName string) json.RawMessage {
 	stringSchema := func() map[string]any { return map[string]any{"type": "string"} }
 	taskSchema := map[string]any{
@@ -1769,7 +1780,15 @@ func outputSchemaFor(toolName string) json.RawMessage {
 			"uuid": stringSchema(), "type": stringSchema(), "title": stringSchema(),
 			"note": stringSchema(), "status": stringSchema(), "schedule": stringSchema(),
 			"scheduledDate": stringSchema(), "deadlineDate": stringSchema(), "reminderTime": stringSchema(),
-			"isRecurring":  map[string]any{"type": "boolean"},
+			"isRecurring": map[string]any{"type": "boolean"},
+			"repeat": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"type": stringSchema(), "every": map[string]any{"type": "integer"}, "unit": stringSchema(),
+					"description": stringSchema(),
+				},
+				"required": []string{"type", "every", "unit", "description"},
+			},
 			"inTrash":      map[string]any{"type": "boolean"},
 			"creationDate": stringSchema(), "modificationDate": stringSchema(), "completionDate": stringSchema(),
 			"areas":     map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
@@ -1783,7 +1802,7 @@ func outputSchemaFor(toolName string) json.RawMessage {
 		"type": "object",
 		"properties": map[string]any{
 			"status": stringSchema(), "uuid": stringSchema(), "title": stringSchema(),
-			"name": stringSchema(), "task_uuid": stringSchema(),
+			"name": stringSchema(), "task_uuid": stringSchema(), "repeat": stringSchema(),
 		},
 		"required": []string{"status", "uuid"},
 	}
@@ -3790,7 +3809,7 @@ func (t *ThingsMCP) handleEditTask(_ context.Context, req mcp.CallToolRequest) (
 	}
 	args := req.GetArguments()
 	mutating := false
-	for _, key := range []string{"title", "note", "schedule", "deadline", "area_uuid", "project_uuid", "heading_uuid", "tags", "reminder_time", "status"} {
+	for _, key := range []string{"title", "note", "schedule", "deadline", "area_uuid", "project_uuid", "heading_uuid", "tags", "reminder_time", "status", "repeat"} {
 		if _, ok := args[key]; ok {
 			mutating = true
 			break
@@ -3800,9 +3819,28 @@ func (t *ThingsMCP) handleEditTask(_ context.Context, req mcp.CallToolRequest) (
 		return errResult("at least one editable field must be provided"), nil
 	}
 
+	_, hasStatus := args["status"]
+	ruleArg, hasRule := args["repeat"]
+	if hasStatus && hasRule {
+		return errResult("change a to-do's repeat and its status in separate calls"), nil
+	}
 	var repeat *writeEnvelope
-	if _, ok := args["status"]; ok && editTarget != nil {
+	if hasStatus && editTarget != nil {
 		if repeat, err = t.repeatUpdate(editTarget, req.GetString("status", "")); err != nil {
+			return errResult(err.Error()), nil
+		}
+	}
+	var rule *writeEnvelope
+	var newRule *RepeatOutput
+	if hasRule {
+		arg, err := parseRepeatArg(ruleArg)
+		if err != nil {
+			return errResult(err.Error()), nil
+		}
+		if editTarget == nil {
+			return errResult(errNotRepeating.Error()), nil
+		}
+		if rule, newRule, err = t.ruleChange(editTarget, arg); err != nil {
 			return errResult(err.Error()), nil
 		}
 	}
@@ -3921,14 +3959,24 @@ func (t *ThingsMCP) handleEditTask(_ context.Context, req mcp.CallToolRequest) (
 		}
 	}
 
-	items := []thingscloud.Identifiable{writeEnvelope{id: taskUUID, action: 1, kind: "Task6", payload: u.build()}}
-	if repeat != nil {
-		items = append(items, *repeat)
+	// A rule change alone writes only the repeat, as in the Things apps.
+	var items []thingscloud.Identifiable
+	if fields := u.build(); len(fields) > 1 || rule == nil {
+		items = append(items, writeEnvelope{id: taskUUID, action: 1, kind: "Task6", payload: fields})
+	}
+	for _, env := range []*writeEnvelope{repeat, rule} {
+		if env != nil {
+			items = append(items, *env)
+		}
 	}
 	if err := t.writeAndSync(items...); err != nil {
 		return errResult(fmt.Sprintf("edit task: %v", err)), nil
 	}
-	return jsonResult(map[string]string{"status": "updated", "uuid": taskUUID}), nil
+	result := map[string]string{"status": "updated", "uuid": taskUUID}
+	if newRule != nil {
+		result["repeat"] = newRule.Description
+	}
+	return jsonResult(result), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -4053,7 +4101,7 @@ func allTools(um *UserManager) []server.ServerTool {
 		// --- Read tools ---
 		{
 			Tool: mcp.NewTool("things_find_tasks",
-				mcp.WithDescription("List tasks from Things 3 with optional filters. Returns an array of task objects, each containing uuid, title, status (pending/completed/canceled), schedule (inbox/today/tonight/anytime/someday/upcoming), and optional fields: note, scheduledDate, deadlineDate, reminderTime, recurrence, areas, project, tags. Use things_show_task to see full details including checklist items. Default: only active pending tasks; pending descendants of completed, canceled, or trashed containers are excluded to match Things app visibility. Use status parameter to query completed or canceled tasks. Note: schedule=today includes both regular and tonight tasks; use schedule=tonight to filter only tonight tasks."),
+				mcp.WithDescription("List tasks from Things 3 with optional filters. Returns an array of task objects, each containing uuid, title, status (pending/completed/canceled), schedule (inbox/today/tonight/anytime/someday/upcoming), and optional fields: note, scheduledDate, deadlineDate, reminderTime, isRecurring, repeat (a repeating to-do's rule: type after_completion or on_schedule, every, unit, and description in words, such as \"every 3 days after completion\"), areas, project, tags. Use things_show_task to see full details including checklist items. Default: only active pending tasks; pending descendants of completed, canceled, or trashed containers are excluded to match Things app visibility. Use status parameter to query completed or canceled tasks. Note: schedule=today includes both regular and tonight tasks; use schedule=tonight to filter only tonight tasks."),
 				mcp.WithReadOnlyHintAnnotation(true),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithIdempotentHintAnnotation(true),
@@ -4078,7 +4126,7 @@ func allTools(um *UserManager) []server.ServerTool {
 		},
 		{
 			Tool: mcp.NewTool("things_show_task",
-				mcp.WithDescription("Show full details of a single Things 3 task, including its checklist items. Returns a task object with uuid, title, status, schedule, note, dates, areas, project, tags, inTrash (true when it is in the Trash), and a checklist array (each with uuid, title, status). Accepts a UUID prefix for convenience. Use things_find_tasks to search for tasks and obtain UUIDs."),
+				mcp.WithDescription("Show full details of a single Things 3 task, including its checklist items. Returns a task object with uuid, title, status, schedule, note, dates, repeat (a repeating to-do's rule, which things_edit_item can change), areas, project, tags, inTrash (true when it is in the Trash), and a checklist array (each with uuid, title, status). Accepts a UUID prefix for convenience. Use things_find_tasks to search for tasks and obtain UUIDs."),
 				mcp.WithReadOnlyHintAnnotation(true),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithIdempotentHintAnnotation(true),
@@ -4312,7 +4360,7 @@ func allTools(um *UserManager) []server.ServerTool {
 		// --- Modify tools ---
 		{
 			Tool: mcp.NewTool("things_edit_item",
-				mcp.WithDescription("Edit an existing task or project in Things 3. Only provided fields are updated; omitted fields remain unchanged. Can also change status to complete, cancel, trash, or restore items. A repeating to-do can be completed, canceled or reopened here, and its next one comes as in the Things apps: on its date for a repeat on a schedule, and the set time after the day it was done for a repeat after completion. A to-do that repeats after completion is trashed or restored in the Things app, as is one whose repeat stops after a count or an end date, and repeats themselves are set up and changed there. Returns {status: \"updated\", uuid}."),
+				mcp.WithDescription("Edit an existing task or project in Things 3. Only provided fields are updated; omitted fields remain unchanged. Can also change status to complete, cancel, trash, or restore items. A repeating to-do can be completed, canceled or reopened here, and its next one comes as in the Things apps: on its date for a repeat on a schedule, and the set time after the day it was done for a repeat after completion. A to-do that repeats after completion is trashed or restored in the Things app, as is one whose repeat stops after a count or an end date. repeat changes the rule of a to-do that already repeats to every N days, weeks, months or years after completion; repeats are set up, stopped and put on a schedule in the Things app. Returns {status: \"updated\", uuid}, plus repeat: the new rule in words, when it was changed."),
 				mcp.WithDestructiveHintAnnotation(true),
 				mcp.WithIdempotentHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
@@ -4327,6 +4375,16 @@ func allTools(um *UserManager) []server.ServerTool {
 				mcp.WithString("tags", mcp.Description("Comma-separated tag UUIDs (replaces all existing tags; empty string clears them). Use things_find_tags to find tag UUIDs.")),
 				mcp.WithString("reminder_time", mcp.Description("Time to be reminded, HH:MM 24-hour (e.g. 09:00, 14:30), on the day the item is scheduled, or \"none\" to remove the reminder. Needs a day: schedule today, tonight or a date, in this call or already. Scheduling the item for anytime, someday or the inbox removes its reminder.")),
 				mcp.WithString("status", mcp.Description("Set item status: pending, completed, canceled, trashed (move to trash), restored (restore from trash)"), mcp.Enum("pending", "completed", "canceled", "trashed", "restored")),
+				mcp.WithObject("repeat",
+					mcp.Description("New rule for a to-do that already repeats, as in the Things app's Repeat menu: the next to-do comes every N units after the open one is done, e.g. {\"type\": \"after_completion\", \"every\": 3, \"unit\": \"day\"}. Changes only the repeat: the open to-do keeps its date, and the rest of the rule (such as starting days before a deadline) is kept. Not with status in the same call. A repeat on a schedule, one that ends, and setting up or stopping a repeat are done in the Things app. things_show_task shows a to-do's current rule as repeat."),
+					mcp.Properties(map[string]any{
+						"type":  map[string]any{"type": "string", "enum": []string{"after_completion"}, "description": "after_completion: each to-do comes a set time after the last one is done"},
+						"every": map[string]any{"type": "integer", "minimum": 1, "maximum": maxRepeatEvery, "default": 1, "description": "Every how many units (default 1)"},
+						"unit":  map[string]any{"type": "string", "enum": []string{"day", "week", "month", "year"}},
+					}),
+					mcp.AdditionalProperties(false),
+					requiredFields("type", "unit"),
+				),
 			),
 			Handler: wrap(func(t *ThingsMCP, ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return t.handleEditTask(ctx, req)
